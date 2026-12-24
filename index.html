@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Asistencia a talleres</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="theme-color" content="#14574f">
+<style>
+:root{color-scheme:light dark;--fondo:#f3f6f5;--papel:#fff;--tinta:#16302c;--linea:#cbd8d5;--marca:#14574f;--sobre:#fff;--si:#ffe08a}
+@media(prefers-color-scheme:dark){:root{--fondo:#0f1c1a;--papel:#182926;--tinta:#e6f0ee;--linea:#34504a;--marca:#63c2b2;--sobre:#08201c;--si:#5c4a10}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 90px}
+main{max-width:640px;margin:auto;padding:16px}
+h1{font-size:1.4rem;margin:4px 0 16px}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input,select,button{font:inherit;color:inherit;width:100%;min-height:46px;padding:8px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--papel)}
+button{background:var(--marca);color:var(--sobre);border:0;font-weight:600;cursor:pointer}
+.sec{background:none;color:var(--marca);text-decoration:underline}
+.fila{display:flex;gap:12px;align-items:center;margin:0;padding:12px 8px;border-bottom:1px solid var(--linea);font-weight:400;background:var(--papel)}
+.fila:has(:checked){background:var(--si)}
+.fila input{width:24px;min-height:24px;flex:none}
+.fila small{display:block;opacity:.75}
+footer{position:fixed;bottom:0;left:0;right:0;background:var(--fondo);border-top:1px solid var(--linea);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+footer button{display:block;max-width:608px;margin:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Asistencia a talleres</h1>
+<p id="estado" role="status"></p>
+
+<section id="config" hidden>
+  <label for="url">Dirección de conexión (termina en /exec)</label><input id="url" type="url">
+  <label for="clave">Clave del equipo</label><input id="clave" type="password">
+  <p><button id="conectar">Conectar</button></p>
+</section>
+
+<section id="app" hidden>
+  <label for="quien">Quién realizó el taller</label><select id="quien"></select>
+  <label for="cat">Taller</label><select id="cat"></select>
+  <label for="tema">Tema</label><select id="tema"></select>
+  <label for="fecha">Fecha</label><input id="fecha" type="date">
+  <label for="buscar">Participantes</label><input id="buscar" type="search" placeholder="Buscar por nombre o Rut">
+  <div id="lista"></div>
+  <p><button class="sec" id="actualizar">Actualizar lista</button>
+  <button class="sec" id="cambiar">Cambiar conexión o clave</button></p>
+</section>
+</main>
+<footer id="pie" hidden><button id="guardar">Guardar asistencia</button></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const leer = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const poner = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+let cfg = leer('cfg', null), datos = leer('datos', null), enviando = false;
+const marcados = new Set();
+const avisar = t => $('estado').textContent = t;
+const limpio = t => t.normalize('NFD').replace(/[\u0300-\u036f.\-]/g, '').toLowerCase();
+
+async function llamar(cuerpo) {
+  const r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ ...cuerpo, clave: cfg.clave }) });
+  return r.json();
+}
+
+function opciones(sel, valores, inicial) {
+  const antes = sel.value;
+  sel.replaceChildren(...(inicial ? [new Option(inicial, '')] : []), ...valores.map(v => new Option(v)));
+  if (valores.includes(antes)) sel.value = antes;
+}
+
+const temas = () => opciones($('tema'), datos.temas.filter(t => t.categoria === $('cat').value).map(t => t.tema));
+
+function pintarLista() {
+  const q = limpio($('buscar').value);
+  $('lista').replaceChildren(...datos.participantes
+    .filter(p => limpio(p.nombre + ' ' + p.rut).includes(q))
+    .map(p => {
+      const fila = document.createElement('label'), c = document.createElement('input');
+      const texto = document.createElement('span'), rut = document.createElement('small');
+      fila.className = 'fila'; c.type = 'checkbox'; c.checked = marcados.has(p.rut);
+      c.onchange = () => { c.checked ? marcados.add(p.rut) : marcados.delete(p.rut); contar(); };
+      rut.textContent = p.rut; texto.append(p.nombre, rut); fila.append(c, texto);
+      return fila;
+    }));
+}
+
+const contar = () => $('guardar').textContent = marcados.size ? `Guardar asistencia (${marcados.size})` : 'Guardar asistencia';
+
+function mostrar() {
+  const listo = cfg && datos;
+  $('config').hidden = !!listo; $('app').hidden = $('pie').hidden = !listo;
+  if (!listo) return;
+  opciones($('quien'), datos.equipo, 'Elige un nombre');
+  opciones($('cat'), [...new Set(datos.temas.map(t => t.categoria))]);
+  temas(); pintarLista(); contar();
+}
+
+async function cargar() {
+  avisar('Cargando…');
+  try {
+    const r = await llamar({ accion: 'datos' });
+    if (!r.ok) return avisar(r.error);
+    datos = r; poner('datos', r); poner('cfg', cfg); mostrar(); avisar('');
+  } catch { avisar('No se pudo conectar. Revisa internet y la dirección.'); }
+}
+
+async function enviar() {
+  if (enviando || !cfg) return;
+  enviando = true;
+  let error = '';
+  for (const item of leer('cola', [])) {
+    try {
+      const r = await llamar({ accion: 'registrar', ...item });
+      if (!r.ok) { error = r.error; continue; }
+      poner('cola', leer('cola', []).filter(x => x.id !== item.id));
+    } catch { error = 'sin conexión'; break; }
+  }
+  enviando = false;
+  const n = leer('cola', []).length;
+  avisar(n ? `${n} registro(s) guardado(s) en este equipo, sin enviar: ${error}` : 'Asistencia enviada a la hoja.');
+}
+
+$('guardar').onclick = () => {
+  const item = { id: Date.now(), realizadoPor: $('quien').value, categoria: $('cat').value,
+    tema: $('tema').value, fecha: $('fecha').value, ruts: [...marcados] };
+  if (!item.realizadoPor) return alert('Elige quién realizó el taller.');
+  if (!item.fecha || !item.tema || !item.ruts.length) return alert('Revisa la fecha y el tema, y marca al menos un participante.');
+  poner('cola', [...leer('cola', []), item]);
+  marcados.clear(); pintarLista(); contar(); avisar('Enviando…'); scrollTo(0, 0); enviar();
+};
+$('conectar').onclick = () => { cfg = { url: $('url').value.trim(), clave: $('clave').value }; cargar(); };
+$('cambiar').onclick = () => { $('url').value = cfg.url; $('config').hidden = false; $('app').hidden = $('pie').hidden = true; };
+$('actualizar').onclick = cargar;
+$('cat').onchange = temas;
+$('buscar').oninput = pintarLista;
+addEventListener('online', enviar);
+
+const hoy = new Date();
+$('fecha').value = new Date(hoy - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+mostrar();
+if (cfg) cargar().then(() => { if (leer('cola', []).length) enviar(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
