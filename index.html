@@ -26,6 +26,7 @@ footer{position:fixed;bottom:0;left:0;right:0;background:var(--fondo);border-top
 footer button{display:block;max-width:608px;margin:auto}
 .grande{min-height:120px;font-size:1.4rem}
 button:disabled{opacity:.5;cursor:default}
+fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -47,9 +48,17 @@ button:disabled{opacity:.5;cursor:default}
 
 <section id="encuestas" hidden>
   <button class="sec volver">‹ Inicio</button>
-  <p><button disabled>Encuesta 1 (próximamente)</button></p>
-  <p><button disabled>Encuesta 2 (próximamente)</button></p>
-  <p><button disabled>Encuesta 3 (próximamente)</button></p>
+  <div id="menuEnc"></div>
+  <div id="formEnc" hidden>
+    <h2 id="encTitulo"></h2><p id="encInstr"></p>
+    <label for="buscaP">Participante</label><input id="buscaP" type="search" placeholder="Buscar por nombre o Rut">
+    <select id="part" aria-label="Participante"></select>
+    <label for="encQuien">Quién encuesta</label><select id="encQuien"></select>
+    <label for="momento">Momento</label><select id="momento"><option value="">Elige</option><option>Ingreso</option><option>Egreso</option></select>
+    <label for="encFecha">Fecha</label><input id="encFecha" type="date">
+    <div id="preguntas"></div>
+    <p><button id="guardarEnc">Guardar encuesta</button></p>
+  </div>
 </section>
 
 <section id="app" hidden>
@@ -120,7 +129,7 @@ function mostrar() {
   if (!listo) return;
   opciones($('quien'), datos.equipo, 'Elige un nombre');
   opciones($('cat'), [...new Set(datos.temas.map(t => t.categoria))]);
-  temas(); pintarLista(); contar();
+  temas(); pintarLista(); contar(); pintarMenu();
 }
 
 async function cargar() {
@@ -145,7 +154,7 @@ async function enviar() {
   }
   enviando = false;
   const n = leer('cola', []).length;
-  avisar(n ? `${n} registro(s) guardado(s) en este equipo, sin enviar: ${error}` : 'Asistencia enviada a la hoja.');
+  avisar(n ? `${n} registro(s) guardado(s) en este equipo, sin enviar: ${error}` : 'Datos enviados a la hoja.');
 }
 
 $('guardar').onclick = () => {
@@ -160,11 +169,71 @@ $('conectar').onclick = () => { cfg = { url: $('url').value.trim(), clave: $('cl
 $('cambiar').onclick = () => { $('url').value = cfg.url; $('config').hidden = false; $('app').hidden = $('pie').hidden = true; };
 $('actualizar').onclick = cargar;
 $('irTalleres').onclick = () => ver('app');
-$('irEncuestas').onclick = () => ver('encuestas');
+$('irEncuestas').onclick = () => { pintarMenu(); $('menuEnc').hidden = false; $('formEnc').hidden = true; ver('encuestas'); };
 document.querySelectorAll('.volver').forEach(b => b.onclick = () => ver('inicio'));
 $('cat').onchange = temas;
 $('buscar').oninput = pintarLista;
 addEventListener('online', enviar);
+
+let enc = null;
+function pintarMenu() {
+  const lista = datos.encuestas || [];
+  $('menuEnc').replaceChildren(...lista.map(e => {
+    const p = document.createElement('p'), b = document.createElement('button');
+    b.textContent = e.titulo; b.onclick = () => abrir(e); p.append(b); return p;
+  }));
+  if (!lista.length) $('menuEnc').textContent = 'No hay encuestas. Vuelve a abrir la app con internet.';
+}
+
+function filtrarPart() {
+  const q = limpio($('buscaP').value), antes = $('part').value;
+  const lista = datos.participantes.filter(p => limpio(p.nombre + ' ' + p.rut).includes(q));
+  $('part').replaceChildren(new Option(`Elige (${lista.length})`, ''), ...lista.map(p => new Option(`${p.nombre} · ${p.rut}`, p.rut)));
+  if (lista.some(p => p.rut === antes)) $('part').value = antes;
+}
+
+function pintarPreguntas() {
+  $('preguntas').replaceChildren(...enc.preguntas.map((p, i) => {
+    const g = document.createElement('fieldset'), t = document.createElement('legend');
+    t.textContent = `${i + 1}. ${p.t}`; g.append(t);
+    g.hidden = !!p.solo && p.solo !== $('momento').value;
+    p.o.forEach(([texto, valor]) => {
+      const l = document.createElement('label'), r = document.createElement('input');
+      l.className = 'fila'; r.type = 'radio'; r.name = 'p' + i; r.value = valor;
+      l.append(r, texto); g.append(l);
+    });
+    return g;
+  }));
+}
+
+function abrir(e) {
+  enc = e;
+  $('encTitulo').textContent = e.titulo; $('encInstr').textContent = e.instruccion;
+  $('buscaP').value = ''; $('part').value = ''; filtrarPart();
+  opciones($('encQuien'), datos.equipo, 'Elige un nombre');
+  $('encFecha').value = $('fecha').value;
+  pintarPreguntas();
+  $('menuEnc').hidden = true; $('formEnc').hidden = false;
+}
+
+$('buscaP').oninput = filtrarPart;
+$('momento').onchange = pintarPreguntas;
+$('guardarEnc').onclick = () => {
+  const visibles = [...$('preguntas').children];
+  const respuestas = visibles.map(g => g.hidden ? null : g.querySelector(':checked')?.value ?? '');
+  const item = { id: crypto.randomUUID(), accion: 'encuesta', encuesta: enc.id, rut: $('part').value,
+    encuestador: $('encQuien').value, momento: $('momento').value, fecha: $('encFecha').value, respuestas };
+  if (!item.rut || !item.encuestador || !item.momento || !item.fecha) return alert('Completa participante, quién encuesta, momento y fecha.');
+  const falta = respuestas.indexOf('');
+  if (falta >= 0) return alert(`Falta responder la pregunta ${falta + 1}.`);
+  const v = respuestas.filter((r, i) => r !== null && !enc.preguntas[i].solo).map(Number);
+  const suma = v.reduce((a, b) => a + b, 0);
+  const alerta = suma < enc.alertaSuma || v.some(x => x <= enc.alertaItem);
+  poner('cola', [...leer('cola', []), item]);
+  alert(`Puntaje: ${suma * enc.factor}` + (alerta ? '\nAlerta: se recomienda una evaluación más completa.' : ''));
+  $('menuEnc').hidden = false; $('formEnc').hidden = true; $('momento').value = '';
+  avisar('Enviando…'); scrollTo(0, 0); enviar();
+};
 
 const hoy = new Date();
 $('fecha').value = new Date(hoy - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
