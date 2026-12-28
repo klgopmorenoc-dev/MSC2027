@@ -197,7 +197,12 @@ function pintarPreguntas() {
     const g = document.createElement('fieldset'), t = document.createElement('legend');
     t.textContent = `${i + 1}. ${p.t}`; g.append(t);
     g.hidden = !!p.solo && p.solo !== $('momento').value;
-    p.o.forEach(([texto, valor]) => {
+    if (p.num) {
+      const n = document.createElement('input');
+      n.type = 'number'; n.min = 0; n.max = 100; n.inputMode = 'numeric'; n.setAttribute('aria-label', p.t);
+      g.append(n);
+    }
+    (p.o || []).forEach(([texto, valor]) => {
       const l = document.createElement('label'), r = document.createElement('input');
       l.className = 'fila'; r.type = 'radio'; r.name = 'p' + i; r.value = valor;
       l.append(r, texto); g.append(l);
@@ -220,7 +225,7 @@ $('buscaP').oninput = filtrarPart;
 $('momento').onchange = pintarPreguntas;
 $('guardarEnc').onclick = () => {
   const visibles = [...$('preguntas').children];
-  const respuestas = visibles.map(g => g.hidden ? null : g.querySelector(':checked')?.value ?? '');
+  const respuestas = visibles.map(g => g.hidden ? null : g.querySelector('input[type=number], :checked')?.value ?? '');
   const item = { id: crypto.randomUUID(), accion: 'encuesta', encuesta: enc.id, rut: $('part').value,
     encuestador: $('encQuien').value, momento: $('momento').value, fecha: $('encFecha').value, respuestas };
   if (!item.rut || !item.encuestador || !item.momento || !item.fecha) return alert('Completa participante, quién encuesta, momento y fecha.');
@@ -229,8 +234,13 @@ $('guardarEnc').onclick = () => {
   const v = respuestas.filter((r, i) => r !== null && !enc.preguntas[i].solo).map(Number);
   const suma = v.reduce((a, b) => a + b, 0);
   const alerta = suma < enc.alertaSuma || v.some(x => x <= enc.alertaItem);
+  const esEq = enc.puntajeItem !== undefined;
+  if (esEq) {
+    const x = Number(respuestas[enc.puntajeItem]);
+    if (!Number.isInteger(x) || x < 0 || x > 100) return alert('La escala va de 0 a 100.');
+  }
   poner('cola', [...leer('cola', []), item]);
-  alert(`Puntaje: ${suma * enc.factor}` + (alerta ? '\nAlerta: se recomienda una evaluación más completa.' : ''));
+  alert((esEq ? `Perfil: ${respuestas.slice(0, enc.puntajeItem).join('')} · Escala: ${respuestas[enc.puntajeItem]}` : `Puntaje: ${suma * enc.factor}`) + (alerta ? '\nAlerta: se recomienda una evaluación más completa.' : ''));
   $('menuEnc').hidden = false; $('formEnc').hidden = true; $('momento').value = '';
   avisar('Enviando…'); scrollTo(0, 0); enviar();
 };
