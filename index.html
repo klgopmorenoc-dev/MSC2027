@@ -24,12 +24,14 @@ button{background:var(--marca);color:var(--sobre);border:0;font-weight:600;curso
 .fila small{display:block;opacity:.75}
 footer{position:fixed;bottom:0;left:0;right:0;background:var(--fondo);border-top:1px solid var(--linea);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
 footer button{display:block;max-width:608px;margin:auto}
+.grande{min-height:120px;font-size:1.4rem}
+button:disabled{opacity:.5;cursor:default}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
-<h1>Asistencia a talleres</h1>
+<h1 id="titulo">Asistencia a talleres</h1>
 <p id="estado" role="status"></p>
 
 <section id="config" hidden>
@@ -38,7 +40,20 @@ footer button{display:block;max-width:608px;margin:auto}
   <p><button id="conectar">Conectar</button></p>
 </section>
 
+<section id="inicio" hidden>
+  <p><button class="grande" id="irTalleres">Talleres</button></p>
+  <p><button class="grande" id="irEncuestas">Encuestas</button></p>
+</section>
+
+<section id="encuestas" hidden>
+  <button class="sec volver">‹ Inicio</button>
+  <p><button disabled>Encuesta 1 (próximamente)</button></p>
+  <p><button disabled>Encuesta 2 (próximamente)</button></p>
+  <p><button disabled>Encuesta 3 (próximamente)</button></p>
+</section>
+
 <section id="app" hidden>
+  <button class="sec volver">‹ Inicio</button>
   <label for="quien">Quién realizó el taller</label><select id="quien"></select>
   <label for="cat">Taller</label><select id="cat"></select>
   <label for="tema">Tema</label><select id="tema"></select>
@@ -89,9 +104,19 @@ function pintarLista() {
 
 const contar = () => $('guardar').textContent = marcados.size ? `Guardar asistencia (${marcados.size})` : 'Guardar asistencia';
 
+let vista = 'inicio';
+function ver(v) {
+  vista = v;
+  const listo = !!(cfg && datos);
+  $('inicio').hidden = !listo || v !== 'inicio';
+  $('encuestas').hidden = !listo || v !== 'encuestas';
+  $('app').hidden = $('pie').hidden = !listo || v !== 'app';
+  $('titulo').textContent = { inicio: 'Inicio', app: 'Asistencia a talleres', encuestas: 'Encuestas' }[v];
+}
+
 function mostrar() {
   const listo = cfg && datos;
-  $('config').hidden = !!listo; $('app').hidden = $('pie').hidden = !listo;
+  $('config').hidden = !!listo; ver(vista);
   if (!listo) return;
   opciones($('quien'), datos.equipo, 'Elige un nombre');
   opciones($('cat'), [...new Set(datos.temas.map(t => t.categoria))]);
@@ -134,6 +159,9 @@ $('guardar').onclick = () => {
 $('conectar').onclick = () => { cfg = { url: $('url').value.trim(), clave: $('clave').value }; cargar(); };
 $('cambiar').onclick = () => { $('url').value = cfg.url; $('config').hidden = false; $('app').hidden = $('pie').hidden = true; };
 $('actualizar').onclick = cargar;
+$('irTalleres').onclick = () => ver('app');
+$('irEncuestas').onclick = () => ver('encuestas');
+document.querySelectorAll('.volver').forEach(b => b.onclick = () => ver('inicio'));
 $('cat').onchange = temas;
 $('buscar').oninput = pintarLista;
 addEventListener('online', enviar);
