@@ -27,6 +27,7 @@ footer button{display:block;max-width:608px;margin:auto}
 .grande{min-height:120px;font-size:1.4rem}
 button:disabled{opacity:.5;cursor:default}
 fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
+#invitar{display:block;text-align:center;padding:12px;border-radius:8px;background:var(--marca);color:var(--sobre);font-weight:600;text-decoration:none}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -49,6 +50,7 @@ fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
 
 <section id="usuario" hidden>
   <button class="sec volver">‹ Inicio</button>
+  <p><a id="invitar" target="_blank" rel="noopener" hidden>Enviar invitación por WhatsApp</a></p>
   <label for="u_fecha">Fecha de ingreso</label><input id="u_fecha" type="date">
   <label for="u_rut">Rut</label><input id="u_rut" placeholder="12345678-9">
   <label for="u_nombre">Nombre y Apellido</label><input id="u_nombre">
@@ -282,7 +284,18 @@ function rutValido(rut) {
   return r.slice(-1) === (dv === 11 ? '0' : dv === 10 ? 'K' : String(dv));
 }
 
+function prepararInvitacion(u) {
+  let n = u.telefono.replace(/\D/g, '');
+  if (n.length === 9) n = '56' + n;
+  if (!u.wsp || !datos.invitacion) return;
+  if (!/^569\d{8}$/.test(n) && !u.telefono.startsWith('+')) return avisar('Usuario ingresado. Revisa el teléfono para enviar la invitación.');
+  const mensaje = `Hola ${u.nombre.split(' ')[0]}, te invitamos a nuestra comunidad de WhatsApp para recibir la información de talleres y actividades: ${datos.invitacion}`;
+  $('invitar').href = `https://wa.me/${n}?text=${encodeURIComponent(mensaje)}`;
+  $('invitar').hidden = false;
+}
+
 function limpiarUsuario() {
+  $('invitar').hidden = true;
   document.querySelectorAll('#usuario input').forEach(i => i.type === 'checkbox' ? i.checked = false : i.value = '');
   ['u_nacionalidad', 'u_pueblo', 'u_cual'].forEach(id => $(id).selectedIndex = 0);
   llenar('u_etapa', ['', ...(datos.etapas || [])]);
@@ -314,7 +327,7 @@ $('guardarUsuario').onclick = async () => {
   try {
     const r = await llamar({ accion: 'usuario', ...u });
     if (!r.ok) { avisar(r.error); alert(r.error); }
-    else { limpiarUsuario(); await cargar(); avisar('Usuario ingresado.' + (r.sector ? ' Sector: ' + r.sector : '')); }
+    else { limpiarUsuario(); await cargar(); avisar('Usuario ingresado.' + (r.sector ? ' Sector: ' + r.sector : '')); prepararInvitacion(u); }
   } catch { avisar('Sin conexión: el usuario no se guardó. Los datos siguen en el formulario.'); }
   boton.disabled = false;
 };
