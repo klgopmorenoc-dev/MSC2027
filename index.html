@@ -28,6 +28,7 @@ footer button{display:block;max-width:608px;margin:auto}
 button:disabled{opacity:.5;cursor:default}
 fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
 #invitar{display:block;text-align:center;padding:12px;border-radius:8px;background:var(--marca);color:var(--sobre);font-weight:600;text-decoration:none}
+button.hecha{background:#1f7a3a;color:#fff}button.parcial{background:var(--si);color:var(--tinta)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -52,8 +53,6 @@ fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
 <section id="usuario" hidden>
   <button class="sec volver">‹ Inicio</button>
   <p><a id="invitar" target="_blank" rel="noopener" hidden>Enviar invitación por WhatsApp</a></p>
-  <p><button disabled>Antecedentes de Salud (próximamente)</button></p>
-  <p><button id="irEncuestas">Encuestas</button></p>
   <h2>Antecedentes generales</h2>
   <label for="u_fecha">Fecha de ingreso</label><input id="u_fecha" type="date">
   <label for="u_rut">Rut</label><input id="u_rut" placeholder="12345678-9">
@@ -71,10 +70,21 @@ fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
   <label for="u_ingresa">¿Ingresa al programa?</label><select id="u_ingresa"></select>
   <label class="fila"><input id="u_consiente" type="checkbox">Se informó el uso de sus datos y autoriza el registro</label>
   <p><button id="guardarUsuario">Guardar usuario</button></p>
+  <div id="registros">
+    <h2>Registros de la persona</h2>
+    <div id="slotU"><div id="persona">
+      <label for="selBusca">Persona</label><input id="selBusca" type="search" placeholder="Buscar por nombre o Rut">
+      <select id="selRut" aria-label="Persona"></select>
+    </div></div>
+    <p><button disabled>Antecedentes de Salud (próximamente)</button></p>
+    <p><button id="irEncuestas">Encuestas</button></p>
+    <p><button disabled>Plan Consensuado (próximamente)</button></p>
+  </div>
 </section>
 
 <section id="encuestas" hidden>
   <button class="sec" id="volverEnc">‹ Volver</button>
+  <div id="slotE"></div>
   <div id="menuEnc"></div>
   <div id="formEnc" hidden>
     <h2 id="encTitulo"></h2><p id="encInstr"></p>
@@ -177,6 +187,11 @@ async function enviar() {
     try {
       const r = await llamar({ accion: 'registrar', ...item });
       if (!r.ok) { error = r.error; continue; }
+      if (item.accion === 'encuesta' && datos) {
+        const h = ((datos.hechas ||= {})[item.rut] ||= {});
+        h[item.momento] = [...new Set([...(h[item.momento] || []), item.encuesta])];
+        poner('datos', datos);
+      }
       poner('cola', leer('cola', []).filter(x => x.id !== item.id));
     } catch { error = 'sin conexión'; break; }
   }
@@ -199,11 +214,16 @@ $('actualizar').onclick = cargar;
 $('irTalleres').onclick = () => ver('app');
 let origen = 'usuario', ultimoRut = '';
 function abrirEncuestas(desde) {
-  origen = desde; pintarMenu(); $('menuEnc').hidden = false; $('formEnc').hidden = true; avisar(''); ver('encuestas');
+  origen = desde; vista = 'encuestas'; $('slotE').append($('persona')); $('selBusca').value = ''; pintarMenu(); $('menuEnc').hidden = $('slotE').hidden = false; $('formEnc').hidden = true; avisar(''); ver('encuestas');
 }
 $('irEncuestas').onclick = () => abrirEncuestas('usuario');
 $('irEgreso').onclick = () => { ultimoRut = ''; abrirEncuestas('inicio'); };
-$('volverEnc').onclick = () => ver(origen);
+$('volverEnc').onclick = () => {
+  if (!$('formEnc').hidden) { $('formEnc').hidden = true; $('menuEnc').hidden = $('slotE').hidden = false; return; }
+  $('slotU').append($('persona')); ver(origen); filtrarSel();
+};
+$('selBusca').oninput = filtrarSel;
+$('selRut').onchange = () => { ultimoRut = $('selRut').value; pintarEstado(); };
 document.querySelectorAll('.volver').forEach(b => b.onclick = () => ver('inicio'));
 $('cat').onchange = temas;
 $('buscar').oninput = pintarLista;
@@ -211,12 +231,42 @@ addEventListener('online', enviar);
 
 let enc = null;
 function pintarMenu() {
-  const lista = datos.encuestas || [];
+  const ORDEN = ['ingreso', 'who5', 'eq5d'];
+  const lista = [...(datos.encuestas || [])].sort((a, b) => ORDEN.indexOf(a.id) - ORDEN.indexOf(b.id));
   $('menuEnc').replaceChildren(...lista.map(e => {
     const p = document.createElement('p'), b = document.createElement('button');
-    b.textContent = e.titulo; b.onclick = () => abrir(e); p.append(b); return p;
+    b.dataset.id = e.id; b.dataset.titulo = e.titulo; b.textContent = e.titulo; b.onclick = () => abrir(e); p.append(b); return p;
   }));
   if (!lista.length) $('menuEnc').textContent = 'No hay encuestas. Vuelve a abrir la app con internet.';
+  filtrarSel();
+}
+
+function hechasDe(rut, momento) {
+  const ids = new Set(datos.hechas?.[rut]?.[momento] || []);
+  leer('cola', []).filter(x => x.accion === 'encuesta' && x.rut === rut && x.momento === momento)
+    .forEach(x => ids.add(x.encuesta));
+  return ids;
+}
+
+function pintarEstado() {
+  const momento = vista === 'encuestas' && origen === 'inicio' ? 'Egreso' : 'Ingreso';
+  const hechas = hechasDe(ultimoRut, momento);
+  $('menuEnc').querySelectorAll('button').forEach(b => {
+    const ok = hechas.has(b.dataset.id);
+    b.className = ok ? 'hecha' : '';
+    b.textContent = (ok ? '✓ ' : '') + b.dataset.titulo;
+  });
+  const total = (datos.encuestas || []).length, n = hechas.size, b = $('irEncuestas');
+  b.className = n && n >= total ? 'hecha' : n ? 'parcial' : '';
+  b.textContent = !n ? 'Encuestas' : n >= total ? '✓ Encuestas realizadas' : `Encuestas (${n} de ${total})`;
+}
+
+function filtrarSel() {
+  const q = limpio($('selBusca').value);
+  const lista = datos.participantes.filter(p => limpio(p.nombre + ' ' + p.rut).includes(q));
+  $('selRut').replaceChildren(new Option(`Elige (${lista.length})`, ''), ...lista.map(p => new Option(`${p.nombre} · ${p.rut}`, p.rut)));
+  $('selRut').value = lista.some(p => p.rut === ultimoRut) ? ultimoRut : '';
+  pintarEstado();
 }
 
 function filtrarPart() {
@@ -254,7 +304,7 @@ function abrir(e) {
   opciones($('encQuien'), datos.equipo, 'Elige un nombre');
   $('encFecha').value = $('fecha').value;
   pintarPreguntas();
-  $('menuEnc').hidden = true; $('formEnc').hidden = false;
+  $('menuEnc').hidden = $('slotE').hidden = true; $('formEnc').hidden = false;
 }
 
 $('buscaP').oninput = filtrarPart;
@@ -277,7 +327,7 @@ $('guardarEnc').onclick = () => {
   }
   poner('cola', [...leer('cola', []), item]);
   alert((esEq ? `Perfil: ${respuestas.slice(0, enc.puntajeItem).join('')} · Escala: ${respuestas[enc.puntajeItem]}` : `Puntaje: ${suma * enc.factor}`) + (alerta ? '\nAlerta: se recomienda una evaluación más completa.' : ''));
-  $('menuEnc').hidden = false; $('formEnc').hidden = true; $('momento').value = '';
+  ultimoRut = item.rut; $('menuEnc').hidden = $('slotE').hidden = false; $('formEnc').hidden = true; $('momento').value = ''; filtrarSel();
   avisar('Enviando…'); scrollTo(0, 0); enviar();
 };
 
@@ -319,7 +369,7 @@ function limpiarUsuario() {
   $('u_edad').textContent = ''; $('u_otraNac').hidden = $('u_cualCaja').hidden = $('u_otroPueblo').hidden = true;
 }
 
-$('irUsuario').onclick = () => { ultimoRut = ''; limpiarUsuario(); avisar(''); ver('usuario'); };
+$('irUsuario').onclick = () => { ultimoRut = ''; $('slotU').append($('persona')); limpiarUsuario(); vista = 'usuario'; filtrarSel(); avisar(''); ver('usuario'); };
 $('u_nacionalidad').onchange = () => $('u_otraNac').hidden = $('u_nacionalidad').value !== 'Otra';
 $('u_pueblo').onchange = () => $('u_cualCaja').hidden = $('u_pueblo').value !== 'Sí';
 $('u_cual').onchange = () => $('u_otroPueblo').hidden = $('u_cual').value !== 'Otro';
@@ -344,7 +394,7 @@ $('guardarUsuario').onclick = async () => {
   try {
     const r = await llamar({ accion: 'usuario', ...u });
     if (!r.ok) { avisar(r.error); alert(r.error); }
-    else { ultimoRut = u.rut.replace(/[.\s-]/g, '').toUpperCase(); limpiarUsuario(); await cargar(); avisar('Usuario ingresado.' + (r.sector ? ' Sector: ' + r.sector : '')); prepararInvitacion(u); }
+    else { ultimoRut = u.rut.replace(/[.\s-]/g, '').toUpperCase(); limpiarUsuario(); await cargar(); avisar('Usuario ingresado.' + (r.sector ? ' Sector: ' + r.sector : '')); filtrarSel(); prepararInvitacion(u); $('registros').scrollIntoView(); }
   } catch { avisar('Sin conexión: el usuario no se guardó. Los datos siguen en el formulario.'); }
   boton.disabled = false;
 };
