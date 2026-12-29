@@ -44,13 +44,17 @@ fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
 
 <section id="inicio" hidden>
   <p><button class="grande" id="irUsuario">Ingresar Usuario</button></p>
+  <p><button class="grande" disabled>Seguimiento (próximamente)</button></p>
+  <p><button class="grande" id="irEgreso">Egresar Usuario</button></p>
   <p><button class="grande" id="irTalleres">Talleres</button></p>
-  <p><button class="grande" id="irEncuestas">Encuestas</button></p>
 </section>
 
 <section id="usuario" hidden>
   <button class="sec volver">‹ Inicio</button>
   <p><a id="invitar" target="_blank" rel="noopener" hidden>Enviar invitación por WhatsApp</a></p>
+  <p><button disabled>Antecedentes de Salud (próximamente)</button></p>
+  <p><button id="irEncuestas">Encuestas</button></p>
+  <h2>Antecedentes generales</h2>
   <label for="u_fecha">Fecha de ingreso</label><input id="u_fecha" type="date">
   <label for="u_rut">Rut</label><input id="u_rut" placeholder="12345678-9">
   <label for="u_nombre">Nombre y Apellido</label><input id="u_nombre">
@@ -64,12 +68,13 @@ fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
   <label class="fila"><input id="u_wsp" type="checkbox">Tiene WhatsApp</label>
   <label for="u_direccion">Dirección</label><input id="u_direccion" placeholder="Calle, número, comuna">
   <label for="u_etapa">Etapa de cambio</label><select id="u_etapa"></select>
+  <label for="u_ingresa">¿Ingresa al programa?</label><select id="u_ingresa"></select>
   <label class="fila"><input id="u_consiente" type="checkbox">Se informó el uso de sus datos y autoriza el registro</label>
   <p><button id="guardarUsuario">Guardar usuario</button></p>
 </section>
 
 <section id="encuestas" hidden>
-  <button class="sec volver">‹ Inicio</button>
+  <button class="sec" id="volverEnc">‹ Volver</button>
   <div id="menuEnc"></div>
   <div id="formEnc" hidden>
     <h2 id="encTitulo"></h2><p id="encInstr"></p>
@@ -192,7 +197,13 @@ $('conectar').onclick = () => { cfg = { url: $('url').value.trim(), clave: $('cl
 $('cambiar').onclick = () => { $('url').value = cfg.url; $('config').hidden = false; $('app').hidden = $('pie').hidden = true; };
 $('actualizar').onclick = cargar;
 $('irTalleres').onclick = () => ver('app');
-$('irEncuestas').onclick = () => { pintarMenu(); $('menuEnc').hidden = false; $('formEnc').hidden = true; ver('encuestas'); };
+let origen = 'usuario', ultimoRut = '';
+function abrirEncuestas(desde) {
+  origen = desde; pintarMenu(); $('menuEnc').hidden = false; $('formEnc').hidden = true; avisar(''); ver('encuestas');
+}
+$('irEncuestas').onclick = () => abrirEncuestas('usuario');
+$('irEgreso').onclick = () => { ultimoRut = ''; abrirEncuestas('inicio'); };
+$('volverEnc').onclick = () => ver(origen);
 document.querySelectorAll('.volver').forEach(b => b.onclick = () => ver('inicio'));
 $('cat').onchange = temas;
 $('buscar').oninput = pintarLista;
@@ -237,7 +248,9 @@ function pintarPreguntas() {
 function abrir(e) {
   enc = e;
   $('encTitulo').textContent = e.titulo; $('encInstr').textContent = e.instruccion;
-  $('buscaP').value = ''; $('part').value = ''; filtrarPart();
+  $('buscaP').value = ''; $('part').value = ''; filtrarPart(); $('part').value = ultimoRut;
+  if ($('part').selectedIndex < 0) $('part').value = '';
+  $('momento').value = origen === 'inicio' ? 'Egreso' : 'Ingreso';
   opciones($('encQuien'), datos.equipo, 'Elige un nombre');
   $('encFecha').value = $('fecha').value;
   pintarPreguntas();
@@ -270,6 +283,7 @@ $('guardarEnc').onclick = () => {
 
 const llenar = (id, lista) => $(id).replaceChildren(...lista.map(v => new Option(v || 'Elige', v)));
 llenar('u_nacionalidad', ['Chilena', 'Argentina', 'Boliviana', 'Colombiana', 'Haitiana', 'Peruana', 'Venezolana', 'Otra']);
+llenar('u_ingresa', ['', 'Sí', 'No']);
 llenar('u_pueblo', ['', 'No', 'Sí', 'Prefiere no responder']);
 llenar('u_cual', ['', 'Mapuche', 'Aymara', 'Rapa Nui', 'Atacameño (Lickanantay)', 'Quechua', 'Colla', 'Diaguita', 'Chango', 'Kawésqar', 'Yagán', "Selk'nam", 'Otro']);
 
@@ -299,13 +313,13 @@ function prepararInvitacion(u) {
 function limpiarUsuario() {
   $('invitar').hidden = true;
   document.querySelectorAll('#usuario input').forEach(i => i.type === 'checkbox' ? i.checked = false : i.value = '');
-  ['u_nacionalidad', 'u_pueblo', 'u_cual'].forEach(id => $(id).selectedIndex = 0);
+  ['u_nacionalidad', 'u_pueblo', 'u_cual', 'u_ingresa'].forEach(id => $(id).selectedIndex = 0);
   llenar('u_etapa', ['', ...(datos.etapas || [])]);
   $('u_fecha').value = hoyLocal();
   $('u_edad').textContent = ''; $('u_otraNac').hidden = $('u_cualCaja').hidden = $('u_otroPueblo').hidden = true;
 }
 
-$('irUsuario').onclick = () => { limpiarUsuario(); avisar(''); ver('usuario'); };
+$('irUsuario').onclick = () => { ultimoRut = ''; limpiarUsuario(); avisar(''); ver('usuario'); };
 $('u_nacionalidad').onchange = () => $('u_otraNac').hidden = $('u_nacionalidad').value !== 'Otra';
 $('u_pueblo').onchange = () => $('u_cualCaja').hidden = $('u_pueblo').value !== 'Sí';
 $('u_cual').onchange = () => $('u_otroPueblo').hidden = $('u_cual').value !== 'Otro';
@@ -319,17 +333,18 @@ $('guardarUsuario').onclick = async () => {
   const u = { fecha: v('fecha'), rut: v('rut'), nombre: v('nombre'), nacimiento: v('nacimiento'),
     nacionalidad: v('nacionalidad') === 'Otra' ? v('otraNac') : v('nacionalidad'), pueblo: v('pueblo'),
     cual: v('pueblo') !== 'Sí' ? '' : v('cual') === 'Otro' ? v('otroPueblo') : v('cual'),
-    telefono: v('telefono'), wsp: $('u_wsp').checked, direccion: v('direccion'), etapa: v('etapa') };
+    telefono: v('telefono'), wsp: $('u_wsp').checked, direccion: v('direccion'), etapa: v('etapa'), ingresa: v('ingresa') };
   if (!rutValido(u.rut)) return alert('El Rut no es válido. Revisa el número y el dígito verificador.');
   if (!u.fecha || !u.nombre || !u.nacimiento || !u.nacionalidad || !u.pueblo) return alert('Completa fecha, nombre, fecha de nacimiento, nacionalidad y pueblo indígena.');
   if (u.pueblo === 'Sí' && !u.cual) return alert('Indica a cuál pueblo pertenece.');
+  if (!u.ingresa) return alert('Indica si ingresa al programa.');
   if (!$('u_consiente').checked) return alert('Falta marcar la autorización del participante.');
   const boton = $('guardarUsuario');
   boton.disabled = true; avisar('Guardando…'); scrollTo(0, 0);
   try {
     const r = await llamar({ accion: 'usuario', ...u });
     if (!r.ok) { avisar(r.error); alert(r.error); }
-    else { limpiarUsuario(); await cargar(); avisar('Usuario ingresado.' + (r.sector ? ' Sector: ' + r.sector : '')); prepararInvitacion(u); }
+    else { ultimoRut = u.rut.replace(/[.\s-]/g, '').toUpperCase(); limpiarUsuario(); await cargar(); avisar('Usuario ingresado.' + (r.sector ? ' Sector: ' + r.sector : '')); prepararInvitacion(u); }
   } catch { avisar('Sin conexión: el usuario no se guardó. Los datos siguen en el formulario.'); }
   boton.disabled = false;
 };
