@@ -290,7 +290,9 @@ function prepararInvitacion(u) {
   if (!u.wsp || !datos.invitacion) return;
   if (!/^569\d{8}$/.test(n) && !u.telefono.startsWith('+')) return avisar('Usuario ingresado. Revisa el teléfono para enviar la invitación.');
   const mensaje = `Hola ${u.nombre.split(' ')[0]}, te invitamos a nuestra comunidad de WhatsApp para recibir la información de talleres y actividades: ${datos.invitacion}`;
-  $('invitar').href = `https://wa.me/${n}?text=${encodeURIComponent(mensaje)}`;
+  const movil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const base = movil ? `https://wa.me/${n}?` : `https://web.whatsapp.com/send?phone=${n}&`;
+  $('invitar').href = base + 'text=' + encodeURIComponent(mensaje);
   $('invitar').hidden = false;
 }
 
