@@ -42,8 +42,28 @@ fieldset{border:0;padding:0;margin:16px 0}legend{font-weight:600}
 </section>
 
 <section id="inicio" hidden>
+  <p><button class="grande" id="irUsuario">Ingresar Usuario</button></p>
   <p><button class="grande" id="irTalleres">Talleres</button></p>
   <p><button class="grande" id="irEncuestas">Encuestas</button></p>
+</section>
+
+<section id="usuario" hidden>
+  <button class="sec volver">‹ Inicio</button>
+  <label for="u_fecha">Fecha de ingreso</label><input id="u_fecha" type="date">
+  <label for="u_rut">Rut</label><input id="u_rut" placeholder="12345678-9">
+  <label for="u_nombre">Nombre y Apellido</label><input id="u_nombre">
+  <label for="u_nacimiento">Fecha de nacimiento <span id="u_edad"></span></label><input id="u_nacimiento" type="date">
+  <label for="u_nacionalidad">Nacionalidad</label><select id="u_nacionalidad"></select>
+  <input id="u_otraNac" aria-label="Otra nacionalidad" placeholder="¿Cuál nacionalidad?" hidden>
+  <label for="u_pueblo">¿Pertenece a un pueblo indígena?</label><select id="u_pueblo"></select>
+  <div id="u_cualCaja" hidden><label for="u_cual">¿A cuál?</label><select id="u_cual"></select>
+  <input id="u_otroPueblo" aria-label="Otro pueblo" placeholder="¿Cuál pueblo?" hidden></div>
+  <label for="u_telefono">N° telefónico</label><input id="u_telefono" type="tel">
+  <label class="fila"><input id="u_wsp" type="checkbox">Tiene WhatsApp</label>
+  <label for="u_direccion">Dirección</label><input id="u_direccion" placeholder="Calle, número, comuna">
+  <label for="u_etapa">Etapa de cambio</label><select id="u_etapa"></select>
+  <label class="fila"><input id="u_consiente" type="checkbox">Se informó el uso de sus datos y autoriza el registro</label>
+  <p><button id="guardarUsuario">Guardar usuario</button></p>
 </section>
 
 <section id="encuestas" hidden>
@@ -119,8 +139,9 @@ function ver(v) {
   const listo = !!(cfg && datos);
   $('inicio').hidden = !listo || v !== 'inicio';
   $('encuestas').hidden = !listo || v !== 'encuestas';
+  $('usuario').hidden = !listo || v !== 'usuario';
   $('app').hidden = $('pie').hidden = !listo || v !== 'app';
-  $('titulo').textContent = { inicio: 'MSC2027', app: 'Asistencia a talleres', encuestas: 'Encuestas' }[v];
+  $('titulo').textContent = { inicio: 'MSC2027', app: 'Asistencia a talleres', encuestas: 'Encuestas', usuario: 'Ingresar Usuario' }[v];
 }
 
 function mostrar() {
@@ -243,6 +264,59 @@ $('guardarEnc').onclick = () => {
   alert((esEq ? `Perfil: ${respuestas.slice(0, enc.puntajeItem).join('')} · Escala: ${respuestas[enc.puntajeItem]}` : `Puntaje: ${suma * enc.factor}`) + (alerta ? '\nAlerta: se recomienda una evaluación más completa.' : ''));
   $('menuEnc').hidden = false; $('formEnc').hidden = true; $('momento').value = '';
   avisar('Enviando…'); scrollTo(0, 0); enviar();
+};
+
+const llenar = (id, lista) => $(id).replaceChildren(...lista.map(v => new Option(v || 'Elige', v)));
+llenar('u_nacionalidad', ['Chilena', 'Argentina', 'Boliviana', 'Colombiana', 'Haitiana', 'Peruana', 'Venezolana', 'Otra']);
+llenar('u_pueblo', ['', 'No', 'Sí', 'Prefiere no responder']);
+llenar('u_cual', ['', 'Mapuche', 'Aymara', 'Rapa Nui', 'Atacameño (Lickanantay)', 'Quechua', 'Colla', 'Diaguita', 'Chango', 'Kawésqar', 'Yagán', "Selk'nam", 'Otro']);
+
+const hoyLocal = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+function rutValido(rut) {
+  const r = rut.replace(/[.\s-]/g, '').toUpperCase();
+  if (!/^\d{7,8}[0-9K]$/.test(r)) return false;
+  let suma = 0, m = 2;
+  for (let i = r.length - 2; i >= 0; i--) { suma += r[i] * m; m = m === 7 ? 2 : m + 1; }
+  const dv = 11 - (suma % 11);
+  return r.slice(-1) === (dv === 11 ? '0' : dv === 10 ? 'K' : String(dv));
+}
+
+function limpiarUsuario() {
+  document.querySelectorAll('#usuario input').forEach(i => i.type === 'checkbox' ? i.checked = false : i.value = '');
+  ['u_nacionalidad', 'u_pueblo', 'u_cual'].forEach(id => $(id).selectedIndex = 0);
+  llenar('u_etapa', ['', ...(datos.etapas || [])]);
+  $('u_fecha').value = hoyLocal();
+  $('u_edad').textContent = ''; $('u_otraNac').hidden = $('u_cualCaja').hidden = $('u_otroPueblo').hidden = true;
+}
+
+$('irUsuario').onclick = () => { limpiarUsuario(); avisar(''); ver('usuario'); };
+$('u_nacionalidad').onchange = () => $('u_otraNac').hidden = $('u_nacionalidad').value !== 'Otra';
+$('u_pueblo').onchange = () => $('u_cualCaja').hidden = $('u_pueblo').value !== 'Sí';
+$('u_cual').onchange = () => $('u_otroPueblo').hidden = $('u_cual').value !== 'Otro';
+$('u_nacimiento').onchange = () => {
+  const n = $('u_nacimiento').value, h = hoyLocal();
+  $('u_edad').textContent = n ? `(${h.slice(0, 4) - n.slice(0, 4) - (h.slice(5) < n.slice(5) ? 1 : 0)} años)` : '';
+};
+
+$('guardarUsuario').onclick = async () => {
+  const v = id => $('u_' + id).value.trim();
+  const u = { fecha: v('fecha'), rut: v('rut'), nombre: v('nombre'), nacimiento: v('nacimiento'),
+    nacionalidad: v('nacionalidad') === 'Otra' ? v('otraNac') : v('nacionalidad'), pueblo: v('pueblo'),
+    cual: v('pueblo') !== 'Sí' ? '' : v('cual') === 'Otro' ? v('otroPueblo') : v('cual'),
+    telefono: v('telefono'), wsp: $('u_wsp').checked, direccion: v('direccion'), etapa: v('etapa') };
+  if (!rutValido(u.rut)) return alert('El Rut no es válido. Revisa el número y el dígito verificador.');
+  if (!u.fecha || !u.nombre || !u.nacimiento || !u.nacionalidad || !u.pueblo) return alert('Completa fecha, nombre, fecha de nacimiento, nacionalidad y pueblo indígena.');
+  if (u.pueblo === 'Sí' && !u.cual) return alert('Indica a cuál pueblo pertenece.');
+  if (!$('u_consiente').checked) return alert('Falta marcar la autorización del participante.');
+  const boton = $('guardarUsuario');
+  boton.disabled = true; avisar('Guardando…'); scrollTo(0, 0);
+  try {
+    const r = await llamar({ accion: 'usuario', ...u });
+    if (!r.ok) { avisar(r.error); alert(r.error); }
+    else { limpiarUsuario(); await cargar(); avisar('Usuario ingresado.' + (r.sector ? ' Sector: ' + r.sector : '')); }
+  } catch { avisar('Sin conexión: el usuario no se guardó. Los datos siguen en el formulario.'); }
+  boton.disabled = false;
 };
 
 const hoy = new Date();
