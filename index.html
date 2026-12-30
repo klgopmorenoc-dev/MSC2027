@@ -84,8 +84,15 @@ button.hecha{background:#1f7a3a;color:#fff}button.parcial{background:var(--si);c
 
 <section id="salud" hidden>
   <button class="sec" id="volverSalud">‹ Volver</button>
-  <h2 id="saludNombre"></h2><div id="saludCampos"></div>
-  <p><button id="guardarSalud">Guardar antecedentes</button></p>
+  <h2 id="saludNombre"></h2>
+  <div id="formSalud">
+    <p><button class="test" data-t="audit">Aplicar AUDIT</button></p>
+    <p><button class="test" data-t="assist">Aplicar ASSIST</button></p>
+    <p><button class="test" data-t="crafft">Aplicar CRAFFT</button></p>
+    <div id="saludCampos"></div>
+    <p><button id="guardarSalud">Guardar antecedentes</button></p>
+  </div>
+  <div id="test" hidden></div>
 </section>
 
 <section id="encuestas" hidden>
@@ -443,7 +450,7 @@ function abrirSalud() {
     c.id = 's_' + k;
     return [l, c];
   }));
-  avisar(''); ver('salud'); scrollTo(0, 0);
+  cerrarTest(); avisar(''); ver('salud'); scrollTo(0, 0);
 }
 let idSalud = '';
 $('irSalud').onclick = () => { idSalud = crypto.randomUUID(); abrirSalud(); };
@@ -463,6 +470,131 @@ $('guardarSalud').onclick = async () => {
   } catch { avisar('Sin conexión: no se guardó. Los datos siguen en el formulario.'); }
   boton.disabled = false;
 };
+
+const el = (tag, texto, clase) => { const e = document.createElement(tag); if (texto) e.textContent = texto; if (clase) e.className = clase; return e; };
+function preg(nombre, texto, opciones, tipo = 'radio') {
+  const g = el('fieldset'); g.append(el('legend', texto));
+  opciones.forEach(([t, v]) => {
+    const l = el('label', '', 'fila'), r = el('input'); r.type = tipo; r.name = nombre; r.value = v;
+    l.append(r, t); g.append(l);
+  });
+  return g;
+}
+const val = n => $('test').querySelector(`[name="${n}"]:checked`)?.value ?? '';
+const SINO = [['No', 0], ['Sí', 1]];
+function cerrarTest() { $('test').hidden = true; $('test').replaceChildren(); $('formSalud').hidden = false; }
+const poneCampo = (k, v) => $('s_' + k).value = v;
+
+const TESTS = {
+  audit(c) {
+    if (!$('s_sexo').value) return 'Primero elige el sexo en el formulario.';
+    const F = ['Nunca', 'Menos de una vez al mes', 'Mensualmente', 'Semanalmente', 'A diario o casi a diario'].map((t, i) => [t, i]);
+    const op = l => l.map((t, i) => [t, i]);
+    const U = [['No', 0], ['Sí, pero no en el último año', 2], ['Sí, el último año', 4]];
+    [['¿Con qué frecuencia consume alguna bebida alcohólica?', op(['Nunca', '1 o menos veces al mes', '2 a 4 veces al mes', '2 a 3 veces a la semana', '4 o más veces a la semana'])],
+     ['¿Cuántos tragos de alcohol suele tomar en un día de consumo normal?', op(['1 o 2', '3 o 4', '5 o 6', '7, 8 o 9', '10 o más'])],
+     ['¿Con qué frecuencia toma 5 o más tragos en un solo día?', F],
+     ['En el último año, ¿con qué frecuencia ha sido incapaz de parar de beber una vez que había empezado?', F],
+     ['En el último año, ¿con qué frecuencia no pudo hacer lo que se esperaba de usted porque había bebido?', F],
+     ['En el último año, ¿con qué frecuencia ha necesitado beber en ayunas para recuperarse después de haber bebido mucho el día anterior?', F],
+     ['En el último año, ¿con qué frecuencia ha tenido remordimientos o sentimientos de culpa después de haber bebido?', F],
+     ['En el último año, ¿con qué frecuencia no ha podido recordar lo que sucedió la noche anterior porque había estado bebiendo?', F],
+     ['¿Usted o alguna otra persona ha resultado herido porque usted había bebido?', U],
+     ['¿Algún familiar, amigo o profesional de salud ha mostrado preocupación por su consumo o le ha sugerido que deje de beber?', U]
+    ].forEach(([t, o], i) => c.append(preg('a' + i, `${i + 1}. ${t}`, o)));
+    return () => {
+      const r = Array.from({ length: 10 }, (_, i) => val('a' + i));
+      if (r.slice(0, 3).includes('')) return alert('Responde al menos las preguntas 1 a 3.');
+      const corto = r[0] * 1 + r[1] * 1 + r[2] * 1, corte = $('s_sexo').value === 'Mujer' ? 4 : 5;
+      const resto = r.slice(3);
+      if (corto >= corte && resto.includes('')) return alert('El puntaje de las preguntas 1 a 3 indica riesgo: responde también de la 4 a la 10.');
+      poneCampo('audit', corto + resto.reduce((a, b) => a + Number(b), 0));
+      return true;
+    };
+  },
+  crafft(c) {
+    c.append(el('h3', 'Parte A: durante los últimos 12 meses'));
+    ['¿Has consumido bebidas alcohólicas (más de unos pocos sorbos, sin contar reuniones familiares o religiosas)?',
+     '¿Has fumado marihuana o probado hachís?', '¿Has usado otra sustancia que altere el ánimo o la conciencia?']
+      .forEach((t, i) => c.append(preg('ca' + i, t, SINO)));
+    c.append(el('h3', 'Parte B (si la parte A es toda "No", solo la pregunta 1)'));
+    ['¿Alguna vez has andado en un auto manejado por alguien (o por ti) que hubiera consumido alcohol o drogas?',
+     '¿Has usado alguna vez alcohol o drogas para relajarte, sentirte mejor o ser parte de un grupo?',
+     '¿Has consumido alguna vez alcohol o drogas estando solo?',
+     '¿Has olvidado alguna vez cosas que hiciste bajo la influencia del alcohol o drogas?',
+     '¿Te han dicho tu familia o amigos que debes disminuir el consumo?',
+     '¿Te has metido alguna vez en problemas bajo la influencia del alcohol o drogas?']
+      .forEach((t, i) => c.append(preg('cb' + i, `${i + 1}. ${t}`, SINO)));
+    return () => {
+      const a = [0, 1, 2].map(i => val('ca' + i));
+      if (a.includes('')) return alert('Responde la parte A.');
+      const consumo = a.includes('1');
+      const b = (consumo ? [0, 1, 2, 3, 4, 5] : [0]).map(i => val('cb' + i));
+      if (b.includes('')) return alert('Faltan preguntas de la parte B.');
+      poneCampo('craffA', consumo ? 'Si' : 'No');
+      poneCampo('crafft', b.filter(x => x === '1').length);
+      return true;
+    };
+  },
+  assist(c) {
+    const NOMBRES = ['Tabaco', 'Bebidas alcohólicas', ...SUSTANCIAS.slice(1)];
+    const frec = p => ['Nunca', '1 o 2 veces', 'Mensualmente', 'Semanalmente', 'Diariamente o casi'].map((t, i) => [t, p[i]]);
+    const alguna = [['No, nunca', 0], ['Sí, en los últimos 3 meses', 6], ['Sí, pero no en los últimos 3 meses', 3]];
+    const P = [['p2', 'En los últimos 3 meses, ¿con qué frecuencia ha consumido?', frec([0, 2, 3, 4, 6])],
+      ['p3', 'En los últimos 3 meses, ¿con qué frecuencia ha tenido fuertes deseos o ansias de consumir?', frec([0, 3, 4, 5, 6])],
+      ['p4', '¿Con qué frecuencia el consumo le ha causado problemas de salud, sociales, legales o económicos?', frec([0, 4, 5, 6, 7])],
+      ['p5', '¿Con qué frecuencia no pudo cumplir sus obligaciones habituales por el consumo?', frec([0, 5, 6, 7, 8])],
+      ['p6', '¿Alguna vez amigos, familiares u otra persona han mostrado preocupación por su consumo?', alguna],
+      ['p7', '¿Alguna vez ha intentado controlar, reducir o dejar de consumir y no lo ha logrado?', alguna]];
+    const p1 = preg('p1', 'P1. ¿Qué ha consumido alguna vez en la vida (sin indicación médica)? Si no marca ninguna, guarda así.', NOMBRES.map((n, i) => [n, i]), 'checkbox');
+    const bloques = NOMBRES.map((nombre, i) => {
+      const d = el('div'); d.hidden = true; d.append(el('h3', nombre));
+      P.forEach(([id, t, o]) => { if (!(i === 0 && id === 'p5')) d.append(preg(id + '_' + i, t, o)); });
+      d.onchange = () => {
+        const nunca = val('p2_' + i) === '0';
+        ['p3_', 'p4_', 'p5_'].forEach(x => { const r = d.querySelector(`[name="${x + i}"]`); if (r) r.closest('fieldset').hidden = nunca; });
+      };
+      return d;
+    });
+    p1.onchange = e => bloques[e.target.value].hidden = !e.target.checked;
+    c.append(p1, ...bloques, preg('p8', 'P8. ¿Alguna vez ha consumido drogas inyectadas (uso no médico)?', alguna.map(([t]) => [t, t])));
+    return () => {
+      const puntos = NOMBRES.map(() => 0);
+      for (const [i, d] of bloques.entries()) {
+        if (d.hidden) continue;
+        for (const g of d.querySelectorAll('fieldset')) {
+          if (g.hidden) continue;
+          const r = g.querySelector(':checked');
+          if (!r) return alert('Faltan respuestas en ' + NOMBRES[i] + '.');
+          puntos[i] += Number(r.value);
+        }
+      }
+      if (!val('p8')) return alert('Responde la pregunta 8.');
+      poneCampo('assistTab', puntos[0]); poneCampo('assistOh', puntos[1]); poneCampo('inyectada', val('p8'));
+      const otras = NOMBRES.map((n, i) => ({ n, p: puntos[i], usa: !bloques[i].hidden })).slice(2)
+        .filter(x => x.usa).sort((a, b) => b.p - a.p);
+      let texto = 'Ninguna';
+      if (otras.length) {
+        const resto = otras.slice(1).map(x => `${x.n} ${x.p}`).join(', ');
+        texto = otras[0].n + (resto ? ` (también: ${resto})` : '');
+        if (resto) $('s_otra').add(new Option(texto));
+      }
+      poneCampo('otra', texto); poneCampo('assistOtra', otras.length ? otras[0].p : '');
+      return true;
+    };
+  }
+};
+
+document.querySelectorAll('.test').forEach(b => b.onclick = () => {
+  const c = $('test'); c.replaceChildren(el('h2', b.textContent.replace('Aplicar ', '')));
+  const sumar = TESTS[b.dataset.t](c);
+  if (typeof sumar === 'string') return alert(sumar);
+  const listo = el('button', 'Sumar y volver'), cancelar = el('button', 'Cancelar', 'sec');
+  listo.onclick = () => { if (sumar() === true) { cerrarTest(); scrollTo(0, 0); avisar('Puntaje anotado. Falta guardar los antecedentes.'); } };
+  cancelar.onclick = cerrarTest;
+  c.append(listo, cancelar);
+  $('formSalud').hidden = true; c.hidden = false; scrollTo(0, 0);
+});
 
 const hoy = new Date();
 $('fecha').value = new Date(hoy - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
