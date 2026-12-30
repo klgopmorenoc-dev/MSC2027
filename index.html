@@ -76,10 +76,16 @@ button.hecha{background:#1f7a3a;color:#fff}button.parcial{background:var(--si);c
       <label for="selBusca">Persona</label><input id="selBusca" type="search" placeholder="Buscar por nombre o Rut">
       <select id="selRut" aria-label="Persona"></select>
     </div></div>
-    <p><button disabled>Antecedentes de Salud (próximamente)</button></p>
+    <p><button id="irSalud">Antecedentes de Salud</button></p>
     <p><button id="irEncuestas">Encuestas</button></p>
     <p><button disabled>Plan Consensuado (próximamente)</button></p>
   </div>
+</section>
+
+<section id="salud" hidden>
+  <button class="sec" id="volverSalud">‹ Volver</button>
+  <h2 id="saludNombre"></h2><div id="saludCampos"></div>
+  <p><button id="guardarSalud">Guardar antecedentes</button></p>
 </section>
 
 <section id="encuestas" hidden>
@@ -157,8 +163,9 @@ function ver(v) {
   $('inicio').hidden = !listo || v !== 'inicio';
   $('encuestas').hidden = !listo || v !== 'encuestas';
   $('usuario').hidden = !listo || v !== 'usuario';
+  $('salud').hidden = !listo || v !== 'salud';
   $('app').hidden = $('pie').hidden = !listo || v !== 'app';
-  $('titulo').textContent = { inicio: 'MSC2027', app: 'Asistencia a talleres', encuestas: 'Encuestas', usuario: 'Ingresar Usuario' }[v];
+  $('titulo').textContent = { inicio: 'MSC2027', app: 'Asistencia a talleres', encuestas: 'Encuestas', usuario: 'Ingresar Usuario', salud: 'Antecedentes de Salud' }[v];
 }
 
 function mostrar() {
@@ -249,6 +256,7 @@ function hechasDe(rut, momento) {
 }
 
 function pintarEstado() {
+  marcarSalud();
   const momento = vista === 'encuestas' && origen === 'inicio' ? 'Egreso' : 'Ingreso';
   const hechas = hechasDe(ultimoRut, momento);
   $('menuEnc').querySelectorAll('button').forEach(b => {
@@ -259,6 +267,11 @@ function pintarEstado() {
   const total = (datos.encuestas || []).length, n = hechas.size, b = $('irEncuestas');
   b.className = n && n >= total ? 'hecha' : n ? 'parcial' : '';
   b.textContent = !n ? 'Encuestas' : n >= total ? '✓ Encuestas realizadas' : `Encuestas (${n} de ${total})`;
+}
+
+function marcarSalud() {
+  const ok = (datos.salud || []).includes(ultimoRut), b = $('irSalud');
+  b.className = ok ? 'hecha' : ''; b.textContent = (ok ? '✓ ' : '') + 'Antecedentes de Salud';
 }
 
 function filtrarSel() {
@@ -396,6 +409,58 @@ $('guardarUsuario').onclick = async () => {
     if (!r.ok) { avisar(r.error); alert(r.error); }
     else { ultimoRut = u.rut.replace(/[.\s-]/g, '').toUpperCase(); limpiarUsuario(); await cargar(); avisar('Usuario ingresado.' + (r.sector ? ' Sector: ' + r.sector : '')); filtrarSel(); prepararInvitacion(u); $('registros').scrollIntoView(); }
   } catch { avisar('Sin conexión: el usuario no se guardó. Los datos siguen en el formulario.'); }
+  boton.disabled = false;
+};
+
+const SUSTANCIAS = ['Ninguna', 'Marihuana', 'Cocaína', 'Anfetaminas / estimulantes', 'Inhalantes', 'Sedantes / pastillas para dormir', 'Alucinógenos', 'Opiáceos', 'Otras drogas'];
+// clave, etiqueta, opciones (si no tiene, es número)
+const CAMPOS = [['fecha', 'Fecha', 'date'], ['evaluador', 'Quién evalúa', 'equipo'],
+  ['derivacion', 'Derivación', ['EMP', 'Chile Crece Contigo', 'Control niño sano', 'Control de salud', 'Ninguno', 'Otro']],
+  ['sexo', 'Sexo', ['', 'Hombre', 'Mujer']], ['embarazo', '¿Embarazo?', ['No', 'Sí']],
+  ['peso', 'Peso (kg)'], ['talla', 'Talla (cm)'], ['cintura', 'Circunferencia abdominal (cm)'],
+  ['glicemia', 'Glicemia en ayunas'], ['col', 'Colesterol total'], ['hdl', 'Colesterol HDL'], ['tgl', 'Triglicéridos'], ['ldl', 'Colesterol LDL'],
+  ['pas', 'Presión sistólica'], ['pad', 'Presión diastólica'],
+  ['audit', 'AUDIT (puntaje)'], ['assistTab', 'ASSIST tabaco (puntaje)'], ['assistOh', 'ASSIST alcohol (puntaje)'],
+  ['otra', 'Otra sustancia', SUSTANCIAS], ['assistOtra', 'ASSIST otra sustancia (puntaje)'],
+  ['inyectada', 'ASSIST P8: drogas inyectadas', ['', 'No, nunca', 'Sí, en los últimos 3 meses', 'Sí, pero no en los últimos 3 meses']],
+  ['craffA', 'CRAFFT parte A: ¿algún consumo?', ['', 'No', 'Si']], ['crafft', 'CRAFFT (puntaje parte B)']];
+
+function abrirSalud() {
+  if (!ultimoRut) return alert('Primero elige a la persona.');
+  $('saludNombre').textContent = datos.participantes.find(p => p.rut === ultimoRut)?.nombre || '';
+  $('saludCampos').replaceChildren(...CAMPOS.flatMap(([k, texto, tipo]) => {
+    const l = document.createElement('label'); l.htmlFor = 's_' + k; l.textContent = texto;
+    let c;
+    if (tipo === 'equipo' || Array.isArray(tipo)) {
+      c = document.createElement('select');
+      const valores = tipo === 'equipo' ? ['', ...datos.equipo] : tipo;
+      c.replaceChildren(...valores.map(v => new Option(v || 'Elige', v)));
+    } else {
+      c = document.createElement('input'); c.type = tipo || 'number';
+      if (!tipo) { c.step = 'any'; c.min = 0; c.inputMode = 'decimal'; }
+      if (tipo === 'date') c.value = hoyLocal();
+    }
+    c.id = 's_' + k;
+    return [l, c];
+  }));
+  avisar(''); ver('salud'); scrollTo(0, 0);
+}
+let idSalud = '';
+$('irSalud').onclick = () => { idSalud = crypto.randomUUID(); abrirSalud(); };
+$('volverSalud').onclick = () => { ver('usuario'); filtrarSel(); };
+$('guardarSalud').onclick = async () => {
+  const d = Object.fromEntries(CAMPOS.map(([k]) => [k, $('s_' + k).value]));
+  if (!d.fecha || !d.evaluador || !d.sexo) return alert('Completa fecha, quién evalúa y sexo.');
+  const boton = $('guardarSalud'); boton.disabled = true; avisar('Guardando…'); scrollTo(0, 0);
+  try {
+    const r = await llamar({ accion: 'salud', id: idSalud, rut: ultimoRut, ...d });
+    if (!r.ok) { avisar(r.error); alert(r.error); }
+    else {
+      (datos.salud ||= []).push(ultimoRut); poner('datos', datos);
+      ver('usuario'); filtrarSel(); avisar('Antecedentes guardados.');
+      alert(r.resumen);
+    }
+  } catch { avisar('Sin conexión: no se guardó. Los datos siguen en el formulario.'); }
   boton.disabled = false;
 };
 
