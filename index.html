@@ -434,7 +434,10 @@ const CAMPOS = [['fecha', 'Fecha', 'date'], ['evaluador', 'Quién evalúa', 'equ
 
 function abrirSalud() {
   if (!ultimoRut) return alert('Primero elige a la persona.');
-  $('saludNombre').textContent = datos.participantes.find(p => p.rut === ultimoRut)?.nombre || '';
+  const persona = datos.participantes.find(p => p.rut === ultimoRut);
+  const edad = persona?.edad;
+  if (!Number.isInteger(edad)) return alert('No tengo la edad de esta persona. Actualiza la lista con internet o revisa su fecha de nacimiento.');
+  $('saludNombre').textContent = `${persona.nombre} · ${edad} años`;
   $('saludCampos').replaceChildren(...CAMPOS.flatMap(([k, texto, tipo]) => {
     const l = document.createElement('label'); l.htmlFor = 's_' + k; l.textContent = texto;
     let c;
@@ -450,13 +453,18 @@ function abrirSalud() {
     c.id = 's_' + k;
     return [l, c];
   }));
+  const aplica = { audit: edad >= 20, assist: edad >= 20, crafft: edad >= 10 && edad <= 19 };
+  document.querySelectorAll('.test').forEach(b => b.parentElement.hidden = !aplica[b.dataset.t]);
+  [['audit', ['audit']], ['assist', ['assistTab', 'assistOh', 'otra', 'assistOtra', 'inyectada']], ['crafft', ['craffA', 'crafft']]]
+    .forEach(([test, campos]) => campos.forEach(k =>
+      $('s_' + k).hidden = document.querySelector(`label[for="s_${k}"]`).hidden = !aplica[test]));
   cerrarTest(); avisar(''); ver('salud'); scrollTo(0, 0);
 }
 let idSalud = '';
 $('irSalud').onclick = () => { idSalud = crypto.randomUUID(); abrirSalud(); };
 $('volverSalud').onclick = () => { ver('usuario'); filtrarSel(); };
 $('guardarSalud').onclick = async () => {
-  const d = Object.fromEntries(CAMPOS.map(([k]) => [k, $('s_' + k).value]));
+  const d = Object.fromEntries(CAMPOS.map(([k]) => [k, $('s_' + k).hidden ? '' : $('s_' + k).value]));
   if (!d.fecha || !d.evaluador || !d.sexo) return alert('Completa fecha, quién evalúa y sexo.');
   const boton = $('guardarSalud'); boton.disabled = true; avisar('Guardando…'); scrollTo(0, 0);
   try {
