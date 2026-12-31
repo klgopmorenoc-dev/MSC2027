@@ -15,7 +15,7 @@ body{margin:0;background:var(--fondo);color:var(--tinta);font:16px/1.45 system-u
 main{max-width:640px;margin:auto;padding:16px}
 h1{font-size:1.4rem;margin:4px 0 16px}
 label{display:block;font-weight:600;margin:10px 0 4px}
-input,select,button{font:inherit;color:inherit;width:100%;min-height:46px;padding:8px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--papel)}
+textarea,input,select,button{font:inherit;color:inherit;width:100%;min-height:46px;padding:8px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--papel)}
 button{background:var(--marca);color:var(--sobre);border:0;font-weight:600;cursor:pointer}
 .sec{background:none;color:var(--marca);text-decoration:underline}
 .fila{display:flex;gap:12px;align-items:center;margin:0;padding:12px 8px;border-bottom:1px solid var(--linea);font-weight:400;background:var(--papel)}
@@ -78,7 +78,7 @@ button.hecha{background:#1f7a3a;color:#fff}button.parcial{background:var(--si);c
     </div></div>
     <p><button id="irSalud">Antecedentes de Salud</button></p>
     <p><button id="irEncuestas">Encuestas</button></p>
-    <p><button disabled>Plan Consensuado (próximamente)</button></p>
+    <p><button id="irPlan">Plan Consensuado</button></p>
   </div>
 </section>
 
@@ -93,6 +93,23 @@ button.hecha{background:#1f7a3a;color:#fff}button.parcial{background:var(--si);c
     <p><button id="guardarSalud">Guardar antecedentes</button></p>
   </div>
   <div id="test" hidden></div>
+</section>
+
+<section id="plan" hidden>
+  <button class="sec" id="volverPlan">‹ Volver</button>
+  <h2 id="planNombre"></h2>
+  <div id="planSug"></div>
+  <label for="pl_fecha">Fecha del plan</label><input id="pl_fecha" type="date">
+  <label for="pl_o1">Objetivo 1</label><input id="pl_o1">
+  <label for="pl_o2">Objetivo 2</label><input id="pl_o2">
+  <label for="pl_o3">Objetivo 3</label><input id="pl_o3">
+  <fieldset><legend>Prestaciones acordadas</legend><div id="pl_prest"></div></fieldset>
+  <label for="pl_frec">Frecuencia</label><select id="pl_frec"></select>
+  <label for="pl_sesiones">N° de sesiones</label><input id="pl_sesiones" type="number" min="1" inputmode="numeric">
+  <label for="pl_plazo">Plazo (término estimado)</label><input id="pl_plazo" type="date">
+  <label for="pl_resp">Responsable del acompañamiento</label><select id="pl_resp"></select>
+  <label for="pl_rescate">Criterios de rescate</label><textarea id="pl_rescate" rows="3"></textarea>
+  <p><button id="guardarPlan">Guardar plan</button></p>
 </section>
 
 <section id="encuestas" hidden>
@@ -171,8 +188,9 @@ function ver(v) {
   $('encuestas').hidden = !listo || v !== 'encuestas';
   $('usuario').hidden = !listo || v !== 'usuario';
   $('salud').hidden = !listo || v !== 'salud';
+  $('plan').hidden = !listo || v !== 'plan';
   $('app').hidden = $('pie').hidden = !listo || v !== 'app';
-  $('titulo').textContent = { inicio: 'MSC2027', app: 'Asistencia a talleres', encuestas: 'Encuestas', usuario: 'Ingresar Usuario', salud: 'Antecedentes de Salud' }[v];
+  $('titulo').textContent = { inicio: 'MSC2027', app: 'Asistencia a talleres', encuestas: 'Encuestas', usuario: 'Ingresar Usuario', salud: 'Antecedentes de Salud', plan: 'Plan Consensuado' }[v];
 }
 
 function mostrar() {
@@ -279,6 +297,8 @@ function pintarEstado() {
 function marcarSalud() {
   const ok = (datos.salud || []).includes(ultimoRut), b = $('irSalud');
   b.className = ok ? 'hecha' : ''; b.textContent = (ok ? '✓ ' : '') + 'Antecedentes de Salud';
+  const hay = (datos.planes || []).includes(ultimoRut), p = $('irPlan');
+  p.className = hay ? 'hecha' : ''; p.textContent = (hay ? '✓ ' : '') + 'Plan Consensuado';
 }
 
 function filtrarSel() {
@@ -603,6 +623,54 @@ document.querySelectorAll('.test').forEach(b => b.onclick = () => {
   c.append(listo, cancelar);
   $('formSalud').hidden = true; c.hidden = false; scrollTo(0, 0);
 });
+
+const PRESTACIONES = ['Consejería presencial', 'Consejería a distancia', 'Taller de promoción en salud', 'Taller de prevención y automanejo', 'Taller de actividad física', 'Consumo de alcohol y drogas', 'Intervención escolar', 'Consejería familiar'];
+$('pl_prest').replaceChildren(...PRESTACIONES.map(t => {
+  const l = el('label', '', 'fila'), c = el('input'); c.type = 'checkbox'; c.value = t; l.append(c, t); return l;
+}));
+$('pl_frec').replaceChildren(...['', 'Semanal', '2 veces por semana', 'Cada 15 días', 'Mensual', 'Otra'].map(v => new Option(v || 'Elige', v)));
+let idPlan = '';
+
+$('irPlan').onclick = async () => {
+  if (!ultimoRut) return alert('Primero elige a la persona.');
+  const rut = ultimoRut, boton = $('irPlan'); boton.disabled = true; avisar('Cargando…');
+  try {
+    const r = await llamar({ accion: 'plan', paso: 'leer', rut });
+    if (!r.ok) { avisar(r.error); alert(r.error); }
+    else {
+      idPlan = crypto.randomUUID();
+      $('planNombre').textContent = datos.participantes.find(p => p.rut === rut)?.nombre || '';
+      document.querySelectorAll('#plan input').forEach(i => i.type === 'checkbox' ? i.checked = false : i.value = '');
+      $('pl_frec').value = '';
+      $('pl_fecha').value = hoyLocal();
+      $('pl_resp').replaceChildren(new Option('Elige', ''), ...datos.equipo.map(v => new Option(v)));
+      $('pl_rescate').value = 'Ante inasistencia: al menos 3 intentos de contacto en días y horarios distintos, identificar la barrera y acordar una alternativa.';
+      $('planSug').replaceChildren(el('p', r.hallazgos.length ? 'Resultados alterados (toca para usarlo como objetivo):' : 'Sin resultados alterados registrados en Antecedentes de Salud.'),
+        ...r.hallazgos.map(h => {
+          const b = el('button', h, 'sec');
+          b.onclick = () => { const libre = ['pl_o1', 'pl_o2', 'pl_o3'].find(id => !$(id).value); if (libre) $(libre).value = 'Mejorar ' + h; };
+          return b;
+        }));
+      avisar(''); ver('plan'); scrollTo(0, 0);
+    }
+  } catch { avisar('Sin conexión: el plan necesita internet.'); }
+  boton.disabled = false;
+};
+$('volverPlan').onclick = () => { ver('usuario'); filtrarSel(); };
+$('guardarPlan').onclick = async () => {
+  const v = id => $('pl_' + id).value.trim();
+  const d = { accion: 'plan', paso: 'guardar', id: idPlan, rut: ultimoRut, fecha: v('fecha'), objetivos: [v('o1'), v('o2'), v('o3')],
+    prestaciones: [...$('pl_prest').querySelectorAll(':checked')].map(c => c.value),
+    frecuencia: v('frec'), sesiones: v('sesiones'), plazo: v('plazo'), responsable: v('resp'), rescate: v('rescate') };
+  if (!d.fecha || !d.objetivos.some(Boolean) || !d.prestaciones.length || !d.responsable) return alert('Completa fecha, al menos un objetivo, una prestación y el responsable.');
+  const boton = $('guardarPlan'); boton.disabled = true; avisar('Guardando…'); scrollTo(0, 0);
+  try {
+    const r = await llamar(d);
+    if (!r.ok) { avisar(r.error); alert(r.error); }
+    else { (datos.planes ||= []).push(ultimoRut); poner('datos', datos); ver('usuario'); filtrarSel(); avisar('Plan guardado.'); }
+  } catch { avisar('Sin conexión: no se guardó. Los datos siguen en el formulario.'); }
+  boton.disabled = false;
+};
 
 const hoy = new Date();
 $('fecha').value = new Date(hoy - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
