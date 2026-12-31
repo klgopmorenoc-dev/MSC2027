@@ -66,9 +66,21 @@ button.hecha{background:#1f7a3a;color:#fff}button.parcial{background:var(--si);c
   <label for="u_telefono">N° telefónico</label><input id="u_telefono" type="tel">
   <label class="fila"><input id="u_wsp" type="checkbox">Tiene WhatsApp</label>
   <label for="u_direccion">Dirección</label><input id="u_direccion" placeholder="Calle, número, comuna">
+  <label for="u_puerta">Puerta de entrada</label><select id="u_puerta"></select>
+  <label for="u_fechaControl">Fecha del control o EMP</label><input id="u_fechaControl" type="date">
   <label for="u_etapa">Etapa de cambio</label><select id="u_etapa"></select>
-  <label for="u_ingresa">¿Ingresa al programa?</label><select id="u_ingresa"></select>
-  <label class="fila"><input id="u_consiente" type="checkbox">Se informó el uso de sus datos y autoriza el registro</label>
+  <p id="u_via" role="status"></p>
+  <div id="u_breve" hidden>
+    <label for="u_mensaje">Mensaje clave</label><input id="u_mensaje">
+    <label for="u_acuerdo">Acuerdo mínimo</label><input id="u_acuerdo">
+    <label for="u_proxima">Próxima acción</label><input id="u_proxima">
+  </div>
+  <div id="u_ingreso" hidden><label for="u_consejeria">Consejería agendada para</label><input id="u_consejeria" type="date"></div>
+  <label class="fila"><input id="u_consiente" type="checkbox"><span id="u_textoConsiente">Se informó el uso de sus datos y autoriza el registro</span></label>
+  <div id="u_tutorCaja" hidden>
+    <label class="fila"><input id="u_tutorOk" type="checkbox">El padre, madre o tutor legal autoriza</label>
+    <label for="u_tutor">Nombre del padre, madre o tutor</label><input id="u_tutor">
+  </div>
   <p><button id="guardarUsuario">Guardar usuario</button></p>
   <div id="registros">
     <h2>Registros de la persona</h2>
@@ -373,7 +385,7 @@ $('guardarEnc').onclick = () => {
 
 const llenar = (id, lista) => $(id).replaceChildren(...lista.map(v => new Option(v || 'Elige', v)));
 llenar('u_nacionalidad', ['Chilena', 'Argentina', 'Boliviana', 'Colombiana', 'Haitiana', 'Peruana', 'Venezolana', 'Otra']);
-llenar('u_ingresa', ['', 'Sí', 'No']);
+llenar('u_puerta', ['', 'EMP', 'Control de salud integral (niños, niñas y adolescentes)']);
 llenar('u_pueblo', ['', 'No', 'Sí', 'Prefiere no responder']);
 llenar('u_cual', ['', 'Mapuche', 'Aymara', 'Rapa Nui', 'Atacameño (Lickanantay)', 'Quechua', 'Colla', 'Diaguita', 'Chango', 'Kawésqar', 'Yagán', "Selk'nam", 'Otro']);
 
@@ -400,20 +412,34 @@ function prepararInvitacion(u) {
   $('invitar').hidden = false;
 }
 
+const edadDe = n => { if (!n) return null; const h = hoyLocal(); return h.slice(0, 4) - n.slice(0, 4) - (h.slice(5) < n.slice(5) ? 1 : 0); };
+function ajustarConsentimiento() {
+  const e = edadDe($('u_nacimiento').value), menor = e !== null && e < 18;
+  $('u_tutorCaja').hidden = !menor;
+  $('u_textoConsiente').textContent = !menor ? 'Se informó el uso de sus datos y autoriza el registro'
+    : e >= 10 ? 'El o la adolescente fue informado y da su asentimiento' : 'Se explicó al niño o niña, de acuerdo a su edad';
+}
+
 function limpiarUsuario() {
   $('invitar').hidden = true;
   document.querySelectorAll('#usuario input').forEach(i => i.type === 'checkbox' ? i.checked = false : i.value = '');
-  ['u_nacionalidad', 'u_pueblo', 'u_cual', 'u_ingresa'].forEach(id => $(id).selectedIndex = 0);
+  ['u_nacionalidad', 'u_pueblo', 'u_cual', 'u_puerta'].forEach(id => $(id).selectedIndex = 0);
   llenar('u_etapa', ['', ...(datos.etapas || [])]);
   $('u_fecha').value = hoyLocal();
-  $('u_edad').textContent = ''; $('u_otraNac').hidden = $('u_cualCaja').hidden = $('u_otroPueblo').hidden = true;
+  $('u_edad').textContent = ''; $('u_via').textContent = ''; $('u_breve').hidden = $('u_ingreso').hidden = true; ajustarConsentimiento(); $('u_otraNac').hidden = $('u_cualCaja').hidden = $('u_otroPueblo').hidden = true;
 }
 
 $('irUsuario').onclick = () => { ultimoRut = ''; $('slotU').append($('persona')); limpiarUsuario(); vista = 'usuario'; filtrarSel(); avisar(''); ver('usuario'); };
 $('u_nacionalidad').onchange = () => $('u_otraNac').hidden = $('u_nacionalidad').value !== 'Otra';
 $('u_pueblo').onchange = () => $('u_cualCaja').hidden = $('u_pueblo').value !== 'Sí';
 $('u_cual').onchange = () => $('u_otroPueblo').hidden = $('u_cual').value !== 'Otro';
+$('u_etapa').onchange = () => {
+  const e = $('u_etapa').value, pre = /^pre/i.test(e);
+  $('u_breve').hidden = !e || !pre; $('u_ingreso').hidden = !e || pre;
+  $('u_via').textContent = !e ? '' : pre ? 'Corresponde Consejo Breve.' : 'Ingresa al programa: agenda la consejería.';
+};
 $('u_nacimiento').onchange = () => {
+  ajustarConsentimiento();
   const n = $('u_nacimiento').value, h = hoyLocal();
   $('u_edad').textContent = n ? `(${h.slice(0, 4) - n.slice(0, 4) - (h.slice(5) < n.slice(5) ? 1 : 0)} años)` : '';
 };
@@ -423,11 +449,15 @@ $('guardarUsuario').onclick = async () => {
   const u = { fecha: v('fecha'), rut: v('rut'), nombre: v('nombre'), nacimiento: v('nacimiento'),
     nacionalidad: v('nacionalidad') === 'Otra' ? v('otraNac') : v('nacionalidad'), pueblo: v('pueblo'),
     cual: v('pueblo') !== 'Sí' ? '' : v('cual') === 'Otro' ? v('otroPueblo') : v('cual'),
-    telefono: v('telefono'), wsp: $('u_wsp').checked, direccion: v('direccion'), etapa: v('etapa'), ingresa: v('ingresa') };
+    telefono: v('telefono'), wsp: $('u_wsp').checked, direccion: v('direccion'), etapa: v('etapa'), puerta: v('puerta'), fechaControl: v('fechaControl'), mensaje: v('mensaje'), acuerdo: v('acuerdo'),
+    proxima: v('proxima'), consejeria: v('consejeria'), consiente: $('u_consiente').checked, tutorOk: $('u_tutorOk').checked, tutor: v('tutor') };
   if (!rutValido(u.rut)) return alert('El Rut no es válido. Revisa el número y el dígito verificador.');
   if (!u.fecha || !u.nombre || !u.nacimiento || !u.nacionalidad || !u.pueblo) return alert('Completa fecha, nombre, fecha de nacimiento, nacionalidad y pueblo indígena.');
   if (u.pueblo === 'Sí' && !u.cual) return alert('Indica a cuál pueblo pertenece.');
-  if (!u.ingresa) return alert('Indica si ingresa al programa.');
+  if (!u.puerta || !u.fechaControl || !u.etapa) return alert('Completa puerta de entrada, fecha del control y etapa de cambio.');
+  if (/^pre/i.test(u.etapa) && (!u.mensaje || !u.acuerdo || !u.proxima)) return alert('Completa el Consejo Breve: mensaje clave, acuerdo mínimo y próxima acción.');
+  if (!/^pre/i.test(u.etapa) && !u.consejeria) return alert('Agenda la fecha de la consejería.');
+  if (edadDe(u.nacimiento) < 18 && (!u.tutorOk || !u.tutor)) return alert('Es menor de edad: falta la autorización y el nombre del padre, madre o tutor.');
   if (!$('u_consiente').checked) return alert('Falta marcar la autorización del participante.');
   const boton = $('guardarUsuario');
   boton.disabled = true; avisar('Guardando…'); scrollTo(0, 0);
